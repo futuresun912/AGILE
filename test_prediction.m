@@ -80,6 +80,15 @@ opts.mode = 'basic';
 assert(tied.index == 1 && all(tied.threshold == 0));
 [~,other] = AGILE_predict(alt.default,H);
 checkClose(other,baseline);
+opts.calibration = 'none';
+noCut = AGILE_select(L,U,yl,V,yv,opts);
+assert(noCut.index == b.tuned.index && all(noCut.threshold == 0));
+opts.calibration = 'macroF1';
+mF1 = AGILE_select(L,U,yl,V,yv,opts);
+[~,sv] = AGILE_predict(mF1,V);
+[~,~,a] = agile_metrics(yv,sv,mF1.threshold);
+[~,~,b0] = agile_metrics(yv,sv,b.tuned.threshold);
+assert(mF1.index == b.tuned.index && a.macroF1 >= b0.macroF1);
 disp('AGILE prediction tests passed.');
 end
 

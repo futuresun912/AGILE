@@ -3,13 +3,19 @@ function [model,report,controls] = AGILE_select(Xl,U,Y,Xv,Yv,opts)
 % Xl, U, Xv are 1-by-V cells of labeled, unlabeled and validation views.
 % Use the same row order across views and tasks. Shuffle labeled examples
 % together before the call. Y, Yv are corresponding N-by-T +/-1 labels.
-% Pass zeros(0,dv) in U when there are no unlabeled rows for a view.
+% Use zeros(0,dv) for each view in U if there are no unlabeled examples.
 % opts.mode is 'basic' (6 fits), 'linear' (8, no RBF), 'features' (6
-% transformed fits) or 'full' (default, all 12). opts.nIter and opts.absTol
-% override the solver defaults of 500 and 1e-5. Add utils to the MATLAB path.
+% transformed fits) or 'full' (default, all 12).
+% opts.calibration is 'accuracy' (default), 'macroF1' or 'none'. It changes
+% only the final threshold. The report and controls retain selection cuts.
+% opts.nIter and opts.absTol default to 500 and 1e-5. Add utils to the path.
 % No test inputs or test labels are used. See AGILE_predict for inference.
 
 if nargin < 6, opts = struct(); end
+if ~isfield(opts,'calibration'), opts.calibration = 'accuracy'; end
+if ~any(strcmp(opts.calibration,{'accuracy','macroF1','none'}))
+    error('AGILE:Calibration','Choose accuracy, macroF1 or none.');
+end
 if ~isfield(opts,'mode'), opts.mode = 'full'; end
 if ~isfield(opts,'nIter'), opts.nIter = 500; end
 if ~isfield(opts,'absTol'), opts.absTol = 1e-5; end
@@ -53,7 +59,7 @@ grid = [1 1 1; 10 1 10; 1 .1 100; ...
         .02 .10 .1; .01 .7 .02];
 solver = struct('flagEta','line','nIter',opts.nIter,'absTol',opts.absTol);
 controls = struct();
-report = struct([]);
+records = cell(1,numel(ids));
 previous = '';
 best = -Inf;
 bestFeature = -Inf;
@@ -90,16 +96,17 @@ for i = ids
     solver.alpha = params(1); solver.beta = params(2); solver.gamma = params(3);
     [theta,st] = AGILE_train(repmat(XL,T,1),repmat(XU,T,1),targets,solver);
     S = bsxfun(@plus,A*theta,offset);
-    [cut,acc] = calibrate(Yv,S,mu);
+    [cut,acc] = calibrate(Yv,S,mu,'accuracy');
     [auc,raw] = agile_metrics(Yv,S);
     ranking = auc;
     if ~isfinite(ranking), ranking = 0; end
     quality = ranking+acc;
     candidate = struct('index',i,'map',map,'params',params,'theta',theta, ...
         'offset',offset,'threshold',cut);
-    report(end+1) = struct('index',i,'profile',name,'params',params, ...
+    records{i-ids(1)+1} = struct('index',i,'profile',name,'params',params, ...
         'threshold',cut,'validationAUC',auc,'validationAccuracy',acc, ...
         'uncalibratedAccuracy',raw,'iterations',st.iterations, ...
+        'normW',norm(st.W,'fro'),'normH',norm(st.H,'fro'), ...
         'status',st.status,'stationarity',st.stationarity,'feasibility',st.feasibility);
     if quality > best
         model = candidate;
@@ -121,6 +128,12 @@ for i = ids
         bestFeature = quality;
     end
 end
+report = [records{:}];
+% Keep the model choice fixed when changing the operating point.
+if ~strcmp(opts.calibration,'accuracy')
+    [~,S] = AGILE_predict(model,Xv);
+    model.threshold = calibrate(Yv,S,mu,opts.calibration);
+end
 end
 
 function validateLabels(Y,T)
@@ -130,18 +143,25 @@ if ~isnumeric(Y) || ~isreal(Y) || ~ismatrix(Y) || isempty(Y) || ...
 end
 end
 
-function [cut,acc] = calibrate(Y,S,mu)
+function [cut,acc] = calibrate(Y,S,mu,mode)
 % Share a single threshold rule across tasks. Ties favor zero, then
 % smaller offsets. The candidate scales depend only on train/validation.
 candidates = [[0;-.25;.25;-.5;.5;-.75;.75;-1;1]*std(S,0,1); ...
               [.2;.35;.5;.65;.8;1]*mu];
+if strcmp(mode,'none'), candidates = candidates(1,:); end
+positive = Y>0;
 best = -1;
 for i = 1:size(candidates,1)
-    correct = nnz(bsxfun(@ge,S,candidates(i,:)) == (Y>0));
-    if correct > best
-        best = correct;
+    predict = bsxfun(@ge,S,candidates(i,:));
+    correct = nnz(predict == positive);
+    score = correct;
+    if strcmp(mode,'macroF1')
+        score = mean(2*sum(predict & positive,1)./max(1,sum(positive,1)+sum(predict,1)));
+    end
+    if score > best
+        best = score;
+        acc = correct/numel(Y);
         cut = candidates(i,:);
     end
 end
-acc = best/numel(Y);
 end

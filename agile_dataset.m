@@ -4,6 +4,7 @@ function [X,Y,groups] = agile_dataset(name,folder)
 %   Keep equal groups in the same fold. FOX groups use the image alone.
 %   Pass the folder containing the FOX_*.mat files, emotions.mat, yeast.mat
 %   or the NUS-Object ground truth and low level features directories.
+% 'object-all' includes the official Train rows with no retained labels.
 % 'object-test' returns *all* official Test rows in the same task order.
 name = lower(char(name));
 switch name
@@ -29,8 +30,8 @@ switch name
         X = {s.data(:,1:d),s.data(:,d+1:end)};
         Y = s.target.';
         key = s.data;
-    case {'object','object-test'}
-        [X,Y] = loadObject(folder,strcmp(name,'object-test'));
+    case {'object','object-all','object-test'}
+        [X,Y] = loadObject(folder,name);
         key = [X{:}];
     otherwise
         error('agile_dataset:UnknownDataset','Unknown dataset "%s".',name);
@@ -47,8 +48,8 @@ rankByRow(order) = (1:numel(order)).';
 groups = rankByRow(id);
 end
 
-function [X,Y] = loadObject(folder,external)
-if external, split = 'Test'; else, split = 'Train'; end
+function [X,Y] = loadObject(folder,name)
+if strcmp(name,'object-test'), split = 'Test'; else, split = 'Train'; end
 % The seven classes present in at least 5% of the official training rows.
 tasks = {'birds','boats','flowers','rocks','sun','tree','vehicle'};
 labels = cell(1,numel(tasks));
@@ -57,7 +58,7 @@ for t = 1:numel(tasks)
     labels{t} = load(file,'-ascii');
 end
 Y = [labels{:}];
-keep = external | any(Y,2);
+keep = ~strcmp(name,'object') | any(Y,2);
 Y = Y(keep,:);
 
 featureDir = fullfile(folder,'low level features');

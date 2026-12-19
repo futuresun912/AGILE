@@ -1,11 +1,17 @@
-function result = benchmark_prediction(name,folder,seeds,nIter,external)
+function result = benchmark_prediction(name,folder,seeds,nIter,external,fraction)
 %BENCHMARK_PREDICTION Paired comparisons on aligned multi-view data.
 % Example: r = benchmark_prediction('emotions','data',101:105);
 % For NUS-Object only, pass true as fifth argument to score the separate
-% official Test files. See PREDICTION.md for sources and interpretation.
+% official Test files. Optional fraction is .1, .2 or .3 (default) each
+% for labeled and unlabeled data. Validation and test rows stay fixed.
+% See PREDICTION.md for sources and interpretation.
 if nargin < 3, seeds = 101:105; end
 if nargin < 4, nIter = 500; end
 if nargin < 5, external = false; end
+if nargin < 6, fraction = .3; end
+if ~isscalar(fraction) || ~ismember(fraction,[.1,.2,.3])
+    error('AGILE:Fraction','Use .1, .2 or .3.');
+end
 if isempty(seeds) || ~isvector(seeds) || any(~isfinite(seeds) | seeds < 1 | seeds ~= fix(seeds))
     error('AGILE:Seeds','Use a vector of positive integer seeds.');
 end
@@ -17,7 +23,7 @@ addpath(fullfile(fileparts(mfilename('fullpath')),'utils'));
 [X,Y,g] = agile_dataset(name,folder);
 G = max(g);
 if external
-    assert(strcmpi(name,'object'),'External test is supported for object only.');
+    assert(any(strcmpi(name,{'object','object-all'})),'External test is supported for object only.');
     [Xe,Ye] = agile_dataset('object-test',folder);
     unseen = ~ismember([Xe{:}],[X{:}],'rows');
     Xe = rows(Xe,unseen);
@@ -39,12 +45,12 @@ for k = 1:numel(seeds)
     rank(order) = (1:G).';
     [~,idx] = sortrows([rank(g),(1:numel(g)).']);
     r = rank(g(idx));
-    edges = floor(G*[.3 .6 .8]);
+    edges = floor(G*[fraction 2*fraction .6 .8]);
     l = idx(r <= edges(1));
     u = idx(r > edges(1) & r <= edges(2));
-    v = idx(r > edges(2) & r <= edges(3));
-    t = idx(r > edges(3));
-    result.split(k) = struct('labeled',l,'unlabeled',u,'validation',v,'test',t);
+    v = idx(r > edges(3) & r <= edges(4));
+    t = idx(r > edges(4));
+    result.split{k} = struct('labeled',l,'unlabeled',u,'validation',v,'test',t);
     [m,report,c] = AGILE_select(rows(X,l),rows(X,u),Y(l,:),rows(X,v),Y(v,:), ...
         struct('nIter',nIter));
     result.report{k} = report;
