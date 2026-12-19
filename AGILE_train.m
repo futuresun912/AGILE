@@ -1,170 +1,245 @@
-function [ Ta,STATS ] = AGILE_train( X,U,y,opts )
-%AGILETRAIN Training program for AGILE
-%
-%       Input:
-%           X       T x V labeled data cell, each entry denotes a labeled data matrix of a specific task-view
-%           U       T x V unlabeled data cell, each entry denotes a unlabeled data matrix of a specific task-view
-%           Y       T x 1 target cell, each entry is a target vector of a specific task-view
-%           opts    hyper-parameters of AGILE
-%
-%       Output
-%           Ta      d x T weight matrix, each column is a weight vector for a specific task (Ta = W + H)
-%           STATS   a structure containing the learned models and information
+function [Ta, STATS] = AGILE_train(X, U, y, opts)
+%AGILE_TRAIN Accelerated linearized ADMM for the IJCAI 2019 AGILE model.
+% X and U are task-by-view cell arrays. y contains one target vector per task
+% in a task-by-one cell array. Use zeros(0,dv) for an empty unlabeled view.
+% opts: alpha, beta, gamma, nIter, absTol, flagEta ('line' or 'fix'),
+%       eta (for 'fix'), debug. Optional restart (true by default).
+% Ta = W + H. STATS.Fval contains loss, three penalties and their sum
+% at each iteration. STATS.time is CPU time and STATS.wallTime is elapsed
+% time in seconds. STATS.status distinguishes convergence from the cap.
 
-%% Set a timer
-Tstart = cputime;
-
-%% Get input parameters
+clockStart = tic;
+cpuStart = cputime;
 alpha = opts.alpha;
-beta  = opts.beta;
+beta = opts.beta;
 gamma = opts.gamma;
-nIter = opts.nIter;
-absTol = opts.absTol;
-flagEta = opts.flagEta;
-switch flagEta
-    case 'fix'
-        eta = opts.eta;
+tol = opts.absTol;
+maxIter = opts.nIter;
+restart = ~isfield(opts,'restart') || opts.restart;
+debug = isfield(opts,'debug') && opts.debug;
+if any(~isfinite([alpha,beta,gamma,tol,maxIter])) || ...
+        min([alpha,beta,gamma,tol]) < 0 || maxIter < 1 || maxIter ~= fix(maxIter)
+    error('AGILE:Options','Use nonnegative penalties and tolerance and a positive integer nIter.');
+end
+switch opts.flagEta
     case 'line'
+        backtrack = true;
         eta = 1;
+    case 'fix'
+        backtrack = false;
+        eta = opts.eta;
+        if ~isscalar(eta) || ~isfinite(eta) || eta <= 0
+            error('AGILE:Step','A fixed step must be finite and positive.');
+        end
+    otherwise
+        error('AGILE:Step','flagEta must be line or fix.');
 end
 
-%% Preprocess the dataset
-[X,U,y,Utmp,statD] = agile_preproc(X,U,y);
-
-%% Problem setting
-numT = statD.numT;
-numV = statD.numV;
-numD = statD.numD;
-idxD = statD.idxD;
-vecM = statD.vecM;
-
-%% Initialization
-W = zeros(numD,numT);
-H = zeros(numD,numT);
-a_new = 1;
-W_hat = W;
-H_hat = H;
-Fval = [];  
-P = cell(numT,1);
-for t = 1 : numT
-    P{t} = zeros(vecM(t),numV);
+% A{t} = [X{t,1},...,X{t,V}]/V. B(W){t} has columns U{t,v}*W_v(:,t).
+% Keep the original blocks, including sparse ones, without global blkdiag.
+[T,V] = size(X);
+if T == 0 || V == 0 || ~isequal(size(U),[T,V]) || numel(y) ~= T
+    error('AGILE:Data','Expected matching task-by-view arrays and one target vector per task.');
 end
-P_hat = P;
-P_old = P;
-Q     = P;
-Q_hat = P;
-Q_old = P;
-UW = cell(numT,1);
+width = cellfun('size',X(1,:),2);
+edges = [0,cumsum(width)];
+groups = cell(1,V);
+for v = 1:V
+    groups{v} = edges(v)+1:edges(v+1);
+end
+A = cell(T,1);
+r = cell(T,1);
+Z = cell(T,1);
+for t = 1:T
+    m = size(U{t,1},1);
+    if any(cellfun('size',X(t,:),2) ~= width) || ...
+            any(cellfun('size',U(t,:),2) ~= width) || ...
+            any(cellfun('size',U(t,:),1) ~= m) || ...
+            any(cellfun('size',X(t,:),1) ~= numel(y{t}))
+        error('AGILE:Data','Incompatible sample counts or view widths for task %d.',t);
+    end
+    A{t} = [X{t,:}] / V;
+    y{t} = double(y{t}(:));
+    r{t} = -y{t};
+    Z{t} = zeros(m,V);
+end
+clear X
+W = zeros(edges(end),T);
+H = W;
+P = Z;
+Q = Z;
+Wh = W; Hh = H; Ph = P; Qh = Q;
+rh = r; Zh = Z;
+a = 1;
+Fval = zeros(5,maxIter);
+status = 'maxIter';
+restarts = 0;
+reductions = 0;
+resTol = sqrt(tol);
 
-%% Iterative optimization 
-for iter = 1 : nIter     
-    % 0. Initialization for accelerated algorithm
-    W_old = W;
-    H_old = H;
-    for t = 1 : numT
-        Q_old{t} = Q{t};
-        P_old{t} = P{t};
+for k = 1:maxIter
+    % Gradients at the extrapolated variables. rh and Zh are cached
+    % A*(Wh+Hh)-y and B(Wh), extrapolated with the same momentum.
+    D = cell(T,1);
+    for t = 1:T
+        D{t} = Zh{t} - Ph{t} + Qh{t};
     end
-    a_old = a_new;
-    
-    % 1. Calculate z
-    z = [];
-    for t = 1 : numT
-        z = cat(1,z,P_hat{t}(:)-Q_hat{t}(:));
-    end
-    
-    % 2. Update W and H
-    grad_H = X' * (X*(W_hat(:)+H_hat(:))-y);
-    grad_W = grad_H + U'*(U*W_hat(:)-z);
-    grad_H = reshape(grad_H,numD,numT);
-    grad_W = reshape(grad_W,numD,numT);
-    switch flagEta
-        case 'fix'
-            W = prox_L21(W_hat-eta.*grad_W,eta*alpha);
-            H = prox_LG1(H_hat-eta.*grad_H,eta*gamma,idxD);
-        case 'line'
-            while 1
-                W = prox_L21(W_hat-eta.*grad_W,eta*alpha);
-                H = prox_LG1(H_hat-eta.*grad_H,eta*gamma,idxD);
-                dw = W(:) - W_hat(:);  
-                dh = H(:) - H_hat(:);
-                Xw = X * dw;
-                Xh = X * dh;
-                Uw = U * dw;
-%                 Xt = X * (dw+dh);
-%                 if eta*(Xt'*Xt+rho*(Uw'*Uw)) <= dw'*dw+dh'*dh                
-                if eta*(Xw'*Xw+Uw'*Uw+Xh'*Xh) <= dw'*dw+dh'*dh
-                    break;
-                else
-                    eta = eta / 2;
-                end
-            end
-    end
-    
-    % 3. Update P and Q
-    for t = 1 : numT
-        UW{t} = reshape(Utmp{t}*W(:,t),vecM(t),numV);
-        P{t}  = prox_T(UW{t}+Q_hat{t},beta);
-        Q{t}  = Q_hat{t} + UW{t} - P{t};
-    end
-    
-    % 4. Convergence analysis
-    Fval = cat(2,Fval,calFval(X,UW,y,W,H,opts,statD));
-    if iter > 1
-        if abs(Fval(end,end)-Fval(end,end-1))<absTol || ...
-                abs(Fval(end,end)-Fval(end,end-1))/Fval(end,end-1)<absTol || ...
-                abs(Fval(end,end))/abs(Fval(end,end-1))>1.1
-            break;
+    [gW,gH] = gradients(A,U,groups,rh,D);
+    while true
+        Wnew = prox_L21(Wh-eta*gW,eta*alpha);
+        Hnew = prox_LG1(Hh-eta*gH,eta*gamma,groups);
+        dw = Wnew-Wh;
+        dh = Hnew-Hh;
+        [dr,dZ] = products(A,U,groups,dw,dh);
+        if ~backtrack
+            break
+        end
+        % Eq. (11): the loss depends on the SUM of the two increments.
+        curvature = 0;
+        for t = 1:T
+            curvature = curvature + dr{t}'*dr{t} + dZ{t}(:)'*dZ{t}(:);
+        end
+        stepSq = dw(:)'*dw(:) + dh(:)'*dh(:);
+        if isfinite(curvature) && eta*curvature <= stepSq
+            break
+        end
+        eta = eta/2;
+        reductions = reductions+1;
+        if eta == 0 || ~isfinite(stepSq)
+            error('AGILE:LineSearch','No finite step. Check data and feature scales.');
         end
     end
 
-    if opts.debug
-        disp(['The function value of the ',num2str(iter),'th iteration is ',num2str(Fval(end)),'.']);
+    % The accepted products also give the new residuals and predictions.
+    % Periodic direct evaluation bounds roundoff in the affine recurrences.
+    if mod(k,50) == 0
+        [rnew,Znew] = products(A,U,groups,Wnew,Hnew);
+        for t = 1:T
+            rnew{t} = rnew{t}-y{t};
+        end
+    else
+        rnew = cell(T,1); Znew = cell(T,1);
+        for t = 1:T
+            rnew{t} = rh{t}+dr{t};
+            Znew{t} = Zh{t}+dZ{t};
+        end
     end
-    
-    % 5. Update coefficients
-    a_new = (1+sqrt(1+4*a_old^2))/2;
-    W_hat = W + (a_old-1)/a_new*(W-W_old);
-    H_hat = H + (a_old-1)/a_new*(H-H_old);
-    for t = 1 : numT
-        P_hat{t} = P{t} + (a_old-1)/a_new*(P{t}-P_old{t});
-        Q_hat{t} = Q{t} + (a_old-1)/a_new*(Q{t}-Q_old{t});
+    Pnew = cell(T,1); Qnew = cell(T,1);
+    loss = 0; traceNorm = 0; residualSq = 0; predictionSq = 0;
+    for t = 1:T
+        L = Znew{t}+Qh{t};
+        Pnew{t} = prox_T(L,beta);
+        Qnew{t} = L-Pnew{t};
+        loss = loss + rnew{t}'*rnew{t};
+        residualSq = residualSq + norm(Znew{t}-Pnew{t},'fro')^2;
+        predictionSq = predictionSq + norm(Znew{t},'fro')^2;
+        % The objective uses B(W), not the generally different auxiliary P.
+        if beta > 0 && ~isempty(Znew{t})
+            traceNorm = traceNorm + sum(svd(Znew{t}));
+        end
     end
-    
+    groupNorm = 0;
+    for v = 1:V
+        groupNorm = groupNorm + sum(sqrt(sum(Hnew(groups{v},:).^2,1)));
+    end
+    Fval(1:4,k) = [loss/2; alpha*sum(sqrt(sum(Wnew.^2,2))); ...
+                   beta*traceNorm; gamma*groupNorm];
+    f = sum(Fval(1:4,k));
+    if ~isfinite(f)
+        error('AGILE:Numerics','Nonfinite objective at iteration %d. Check data and step size.',k);
+    end
+    Fval(5,k) = f;
+    if debug
+        fprintf('AGILE %d  objective %.12g  step %.4g\n',k,f,eta);
+    end
+
+    % A small objective change alone can be caused by a tiny step.
+    % Use the subgradients supplied by the two prox steps to check KKT
+    % stationarity. SVT already gives Qnew in beta * subgradient(Pnew).
+    feasibility = sqrt(residualSq)/max(1,sqrt(predictionSq));
+    stable = k > 1 && tol > 0 && abs(f-Fval(5,k-1)) <= tol*max(1,Fval(5,k-1));
+    if k == maxIter || (stable && feasibility <= resTol)
+        [gw,gh] = gradients(A,U,groups,rnew,Qnew);
+        errW = gw-gW-dw/eta;
+        errH = gh-gH-dh/eta;
+        stationarity = hypot(norm(errW,'fro'),norm(errH,'fro')) / ...
+            max(1,hypot(norm(gw,'fro'),norm(gh,'fro')));
+        if stable && feasibility <= resTol && stationarity <= resTol
+            status = 'converged';
+            break
+        end
+        if k == maxIter
+            break
+        end
+    end
+
+    % Reset momentum on a significant (above roundoff) objective increase.
+    if restart && k > 1 && f > Fval(5,k-1)+10*eps(max(1,Fval(5,k-1)))
+        a = 1;
+        restarts = restarts+1;
+    end
+    aNew = (1+sqrt(1+4*a*a))/2;
+    mu = (a-1)/aNew;
+    a = aNew;
+    Wh = Wnew+mu*(Wnew-W);
+    Hh = Hnew+mu*(Hnew-H);
+    for t = 1:T
+        Ph{t} = Pnew{t}+mu*(Pnew{t}-P{t});
+        Qh{t} = Qnew{t}+mu*(Qnew{t}-Q{t});
+        rh{t} = rnew{t}+mu*(rnew{t}-r{t});
+        Zh{t} = Znew{t}+mu*(Znew{t}-Z{t});
+    end
+    W = Wnew; H = Hnew; P = Pnew; Q = Qnew;
+    r = rnew; Z = Znew;
 end
-if opts.debug
-    disp(['AGILE converged at the ',num2str(iter),'th iteration with ',num2str(Fval(end)),'.']);
+Ta = Wnew+Hnew;
+STATS.W = Wnew;
+STATS.H = Hnew;
+STATS.Fval = Fval(:,1:k);
+STATS.iterations = k;
+STATS.status = status;
+STATS.eta = eta;
+STATS.backtracks = reductions;
+STATS.restarts = restarts;
+STATS.feasibility = feasibility;
+STATS.stationarity = stationarity;
+STATS.time = cputime-cpuStart;
+STATS.wallTime = toc(clockStart);
+if debug
+    fprintf('AGILE %s after %d iterations.\n',status,k);
+end
 end
 
-%% Save results
-Ta = W + H;
-STATS.W = W;  
-STATS.H = H; 
-STATS.Fval = Fval;
-STATS.time = cputime - Tstart;
-
-end
-
-%% Calculate the objective value
-function fval = calFval(X,UW,y,W,H,opts,stats)
-
-numT = stats.numT;
-numV = stats.numV;
-idxD = stats.idxD;
-fval_tmp1 = 0;
-fval_tmp2 = 0;
-for t = 1 : numT
-    fval_tmp1 = fval_tmp1 + sum(svd(UW{t},0));
-    for v = 1 : numV
-        fval_tmp2 = fval_tmp2 + sqrt(sum(H(idxD{v},t).^2));
+function [gW,gH] = gradients(A,U,groups,r,D)
+% Apply the adjoints A' and B' without multiplying structural zeros.
+[T,V] = size(U);
+gH = zeros(size(A{1},2),T);
+gW = gH;
+for t = 1:T
+    gH(:,t) = A{t}'*r{t};
+    if isempty(D{t}), continue; end
+    for v = 1:V
+        j = groups{v};
+        gW(j,t) = U{t,v}'*D{t}(:,v);
     end
 end
+gW = gW+gH;
+end
 
-fval = zeros(5,1);
-fval(1) = 0.5 * sum((y-X*(W(:)+H(:))).^2);        
-fval(2) = opts.alpha * sum(sqrt(sum(W.^2,2)));  
-fval(3) = opts.beta  * fval_tmp1;
-fval(4) = opts.gamma * fval_tmp2; 
-fval(5) = sum(fval);
-
+function [dr,dZ] = products(A,U,groups,dw,dh)
+[T,V] = size(U);
+dr = cell(T,1);
+dZ = cell(T,1);
+for t = 1:T
+    dr{t} = A{t}*(dw(:,t)+dh(:,t));
+    z = zeros(size(U{t,1},1),V);
+    if isempty(z)
+        dZ{t} = z;
+        continue
+    end
+    for v = 1:V
+        z(:,v) = U{t,v}*dw(groups{v},t);
+    end
+    dZ{t} = z;
+end
 end
