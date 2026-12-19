@@ -1,0 +1,48 @@
+name: AGILE solver checks
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  octave:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install GNU Octave
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends octave
+      - name: Run numerical regression tests
+        run: octave --no-gui --quiet --eval "test_AGILE"
+      - name: Compare against the original release
+        run: |
+          mkdir -p "$RUNNER_TEMP/original"
+          git archive 87ffc6dffd0828135e760351c944d6e5e1c1089d | tar -x -C "$RUNNER_TEMP/original"
+          octave --no-gui --quiet --eval "benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))"
+
+  matlab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: matlab-actions/setup-matlab@v3
+      - name: Extract original release
+        run: |
+          mkdir -p "$RUNNER_TEMP/original"
+          git archive 87ffc6dffd0828135e760351c944d6e5e1c1089d | tar -x -C "$RUNNER_TEMP/original"
+      - name: Run numerical tests and benchmark in MATLAB
+        uses: matlab-actions/run-command@v3
+        with:
+          startup-options: -singleCompThread
+          command: disp(version); test_AGILE; benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))
