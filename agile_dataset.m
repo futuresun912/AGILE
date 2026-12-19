@@ -1,0 +1,78 @@
+function [X,Y,groups] = agile_dataset(name,folder)
+%AGILE_DATASET  Read local FOX, Emotions, Yeast or NUS-Object data.
+%   X{v} has one row per sample. Y is samples by tasks with labels -1/+1.
+%   Keep equal groups in the same fold. FOX groups use the image alone.
+%   Pass the folder containing the FOX_*.mat files, emotions.mat, yeast.mat
+%   or the NUS-Object ground truth and low level features directories.
+% 'object-test' returns *all* official Test rows in the same task order.
+name = lower(char(name));
+switch name
+    case 'fox'
+        im = load(fullfile(folder,'FOX_ImageFeatureNormalizedMat.mat'));
+        tf = load(fullfile(folder,'FOX_TFIDF_Normalized.mat'));
+        lab = load(fullfile(folder,'FOX_LabelMat.mat'));
+        % Reproduce the paper's full-corpus descriptor selection.
+        img = im.imageFeatureNormalizedMat.';
+        img = img(:,max(img,[],1) > min(img,[],1));
+        txt = tf.TFIDF_Normalized.';
+        keep = sum(txt > 0,1) >= 0.01 * size(txt,1);
+        X = {img,full(txt(:,keep))};
+        Y = lab.labelMat;
+        key = img;
+    case {'emotions','yeast'}
+        s = load(fullfile(folder,[name '.mat']),'data','target');
+        if strcmp(name,'emotions')
+            d = 64;  % Timbre, rhythm
+        else
+            d = 79;  % Gene expression, phylogenetic profile
+        end
+        X = {s.data(:,1:d),s.data(:,d+1:end)};
+        Y = s.target.';
+        key = s.data;
+    case {'object','object-test'}
+        [X,Y] = loadObject(folder,strcmp(name,'object-test'));
+        key = [X{:}];
+    otherwise
+        error('agile_dataset:UnknownDataset','Unknown dataset "%s".',name);
+end
+Y = 2 * full(double(Y)) - 1;
+assert(size(Y,1) == size(key,1) && all(abs(Y(:)) == 1), ...
+    'Expected one row of binary targets per sample.');
+
+% Reindex sorted unique rows in first-appearance order on MATLAB and Octave.
+[~,first,id] = unique(key,'rows','first');
+[~,order] = sort(first);
+rankByRow = zeros(numel(order),1);
+rankByRow(order) = (1:numel(order)).';
+groups = rankByRow(id);
+end
+
+function [X,Y] = loadObject(folder,external)
+if external, split = 'Test'; else, split = 'Train'; end
+% The seven classes present in at least 5% of the official training rows.
+tasks = {'birds','boats','flowers','rocks','sun','tree','vehicle'};
+labels = cell(1,numel(tasks));
+for t = 1:numel(tasks)
+    file = fullfile(folder,'ground truth',[tasks{t} split '.txt']);
+    labels{t} = load(file,'-ascii');
+end
+Y = [labels{:}];
+keep = external | any(Y,2);
+Y = Y(keep,:);
+
+featureDir = fullfile(folder,'low level features');
+if ~exist(featureDir,'dir')
+    featureDir = folder;  % Also accept Train_*.txt directly in folder.
+end
+views = {'CH','CM55','CORR','EDH','WT'};
+width = [64 225 144 73 128];
+X = cell(1,numel(views));
+for v = 1:numel(views)
+    file = fullfile(featureDir,[split '_' views{v} '.txt']);
+    a = load(file,'-ascii');
+    % The last column in each published feature file is zero padding.
+    assert(size(a,1) == numel(keep) && size(a,2) == width(v)+1 ...
+        && all(a(:,end) == 0),'Unexpected feature layout in %s.',file);
+    X{v} = a(keep,1:width(v));
+end
+end
