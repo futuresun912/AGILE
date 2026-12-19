@@ -1,19 +1,20 @@
-function [ H ] = prox_LG1( H_hat, tau, idxD )
-%PROXL2NORM Proximal operator for the summation fo L2-norms
-% min_ht 0.5*|| ht - rt ||_2  + beta*sum_v||ht^v||_2
+function H = prox_LG1(H_hat, tau, idxD)
+%PROX_LG1 Shrink each task-view block by its Euclidean norm.
+if tau == 0 || isempty(H_hat)
+    H = H_hat;
+    return
+end
 
-%% Thresholding
-myProx = @(x) max(0,1-tau/sqrt(sum(x.^2))) .* x;
-
-%% Proximal operation on each view
-[numD,numT] = size(H_hat);
-numV = length(idxD);
-H = zeros(numD,numT);
-for t = 1 : numT
-    for v = 1 : numV
-        H(idxD{v},t) = myProx(H_hat(idxD{v},t));
+% Different views can have different widths. Process all tasks together.
+H = zeros(size(H_hat), class(H_hat));
+for v = 1:numel(idxD)
+    rows = idxD{v};
+    if isempty(rows)
+        continue
     end
+    block = H_hat(rows,:);
+    lengths = sqrt(sum(block.^2, 1));
+    scale = 1 - tau ./ max(lengths, tau);
+    H(rows,:) = bsxfun(@times, block, scale);
 end
-
 end
-
