@@ -1,0 +1,34 @@
+name: Octave solver checks
+on:
+  push:
+    branches: [master, optimize-matlab-solver]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  solver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install GNU Octave
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends octave
+      - name: Run numerical regression tests
+        run: octave --no-gui --quiet --eval "test_AGILE"
+      - name: Compare against the original release
+        run: |
+          mkdir -p "$RUNNER_TEMP/original"
+          git archive 87ffc6dffd0828135e760351c944d6e5e1c1089d | tar -x -C "$RUNNER_TEMP/original"
+          octave --no-gui --quiet --eval "benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))"
