@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends octave
       - name: Run numerical regression tests
-        run: octave --no-gui --quiet --eval "test_AGILE"
+        run: octave --no-gui --quiet --eval "test_AGILE; test_prediction"
       - name: Compare against the original release
         run: |
           mkdir -p "$RUNNER_TEMP/original"
@@ -51,4 +51,30 @@ jobs:
         uses: matlab-actions/run-command@v3
         with:
           startup-options: -singleCompThread
-          command: disp(version); test_AGILE; benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))
+          command: disp(version); test_AGILE; test_prediction; benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))
+      - name: Fetch pinned public benchmarks for a manual run
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP"
+          base=https://raw.githubusercontent.com/futuresun912/MLC_Matlab/23b28c2d93fed9125a1b094b3b4b9cbf27f15795/data
+          curl -fsSL --retry 2 "$base/emotions.mat" -o emotions.mat
+          curl -fsSL --retry 2 "$base/yeast.mat" -o yeast.mat
+          echo '54f72a7926be5953ac2bc51c5e77912069f677a6e7f0b37e3afd9d7ffd119ab1  emotions.mat' | sha256sum -c -
+          echo '63dbee5a121de2dfc6f69aa47cf9a21f54fa466883da2e7280506aedc8c0a312  yeast.mat' | sha256sum -c -
+          # The FOX archive is optional because Drive can limit public downloads.
+          if curl -fsSL --max-time 120 'https://drive.usercontent.google.com/download?id=0B6PIPLNXk0o1Z18zYzQ3YjZkZnc&export=download&confirm=t' -o FOX.zip &&
+              echo 'cb46b2a068d4e97600763cdb110b71442bdee54331a7caabc9f749f2fd4b3b2c  FOX.zip' | sha256sum -c -; then
+            unzip -q FOX.zip FOX_ImageFeatureNormalizedMat.mat FOX_TFIDF_Normalized.mat FOX_LabelMat.mat
+          else
+            echo '::warning::FOX skipped. Archive unavailable or checksum mismatch.'
+          fi
+      - name: Evaluate prediction on real data
+        if: github.event_name == 'workflow_dispatch'
+        uses: matlab-actions/run-command@v3
+        with:
+          startup-options: -singleCompThread
+          command: >-
+            d = getenv('RUNNER_TEMP');
+            benchmark_prediction('emotions',d);
+            benchmark_prediction('yeast',d);
+            if isfile(fullfile(d,'FOX_LabelMat.mat')), benchmark_prediction('fox',d); end

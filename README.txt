@@ -40,3 +40,11 @@ and run benchmark_AGILE('/absolute/path/to/original') from this folder.
 The benchmark fits scaling on training rows only, shares the same data
 and penalties between versions, and times equal iteration budgets before
 a separate run with normal stopping. Timing depends on BLAS and hardware.
+
+Prediction on real data
+-----------------------
+For aligned multi-view classification, see PREDICTION.md. AGILE_select
+chooses a single model on validation data and AGILE_predict applies it to
+new examples. Run test_prediction for toolbox-free checks, or run
+benchmark_prediction('emotions','data',101:105) with emotions.mat in data.
+The original solver and demo entry points remain available.
