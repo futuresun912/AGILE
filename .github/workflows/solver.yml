@@ -1,5 +1,9 @@
 name: AGILE solver checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +33,7 @@ jobs:
           octave --no-gui --quiet --eval "benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))"
 
   matlab:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -37,6 +41,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2026b
       - name: Extract original release
         run: |
           mkdir -p "$RUNNER_TEMP/original"
