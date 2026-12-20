@@ -25,12 +25,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends octave
       - name: Run numerical regression tests
-        run: octave --no-gui --quiet --eval "test_AGILE; test_prediction"
+        run: octave --no-gui --quiet --eval "setup_AGILE; test_AGILE; test_prediction"
       - name: Compare against the original release
         run: |
           mkdir -p "$RUNNER_TEMP/original"
           git archive 87ffc6dffd0828135e760351c944d6e5e1c1089d | tar -x -C "$RUNNER_TEMP/original"
-          octave --no-gui --quiet --eval "benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))"
+          octave --no-gui --quiet --eval "setup_AGILE; benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))"
 
   matlab:
     runs-on: ubuntu-24.04
@@ -51,7 +51,7 @@ jobs:
         uses: matlab-actions/run-command@v3
         with:
           startup-options: -singleCompThread
-          command: disp(version); test_AGILE; test_prediction; benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))
+          command: disp(version); setup_AGILE; test_AGILE; test_prediction; benchmark_AGILE(fullfile(getenv('RUNNER_TEMP'),'original'))
       - name: Fetch pinned public benchmarks for a manual run
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -74,6 +74,7 @@ jobs:
         with:
           startup-options: -singleCompThread
           command: >-
+            setup_AGILE;
             d = getenv('RUNNER_TEMP');
             benchmark_prediction('emotions',d);
             benchmark_prediction('yeast',d);
