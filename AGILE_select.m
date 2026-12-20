@@ -12,6 +12,9 @@ function [model,report,controls] = AGILE_select(Xl,U,Y,Xv,Yv,opts)
 % No test inputs or test labels are used. See AGILE_predict for inference.
 
 if nargin < 6, opts = struct(); end
+if isfield(opts,'maxFeatures') || isfield(opts,'preserveFactors')
+    error('tune:Budget','Use AGILE_sparse for original feature limits.');
+end
 if ~isfield(opts,'calibration'), opts.calibration = 'accuracy'; end
 if ~any(strcmp(opts.calibration,{'accuracy','macroF1','none'}))
     error('AGILE:Calibration','Choose accuracy, macroF1 or none.');

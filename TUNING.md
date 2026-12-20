@@ -4,6 +4,43 @@
 
 Use [AGILE_tune](AGILE_tune.m) to refine an aligned binary classifier. It keeps the feature map and target offset from the grid winner. Only the training and validation partitions enter the call. Save the whole selected model for inference.
 
+## Original feature budgets
+
+Start with the [compact example](README.md#limit-the-number-of-original-features). [`AGILE_sparse`](AGILE_sparse.m) goes directly to an original-coordinate fit, without a grid search. AGILE candidate 6 uses per-column standardization fitted on labeled and unlabeled training rows. The default challenger starts from ridge. Use the third output for the terminal cold reference under the same budget.
+
+1. Fit the reference until the native stop or the step cap (500 by default). The terminal fit may still have a large residual. The first entry in `report.final` describes this fit.
+2. Before masking any weights, count nonzero rows of Θ, nonzero rows of W and nonzero task–view blocks of H. Count exact nonzeros and exclude per-view bias rows. The default `preserveFactors=true` requires every count at an accepted checkpoint to be no larger than its reference value. This bounds counts only. The selected features can change.
+3. Retain at most `maxFeatures` columns across views and at most the reference's native row count. Rank rows by the Euclidean norm of Θ across tasks in standardized coordinates. Bias terms remain. A lower limit adds a post-fit mask to the predictor, outside the paper objective. With no limit specified and the default factor check, accepted predictors retain all their native active rows.
+4. Calibrate and score the resulting predictor on separate validation rows. The default `guard=true` requires at least the reference accuracy and, when defined, AUC. Rank eligible checkpoints by their sum, retaining the earlier candidate on ties. The reference is always available. These criteria give no lower bound on test scores.
+
+Inspect `report.countNames`, `report.final(report.selected).counts` (before masking), `.active` (deployed columns), `.trace` and `.eligible`. `model.columns` lists the required raw indices in each view. Keep an n-by-0 matrix for a view with no retained columns. Per-view intercepts allow zero active features. This reduces the input width for inference. Training and stored parameter arrays still use the full width.
+
+To compare starts, set `opts.starts = {'cold','ridge','lasso'}`. Optuna is optional. Setting `preserveFactors=false` relaxes the native support checks while keeping the column budget. Setting `guard=false` relaxes the validation checks. For direct use of `AGILE_tune`, pass `maxFeatures` and explicitly set `guard=true` to enable both protections on a compatible map. Maps that mix raw coordinates cannot use this budget.
+
+### Paired evaluation
+
+```matlab
+addpath('utils')
+[X,Y,g] = agile_dataset('object',folder);
+free = benchmark_sparse(X,Y,g,941:943,1);
+limited = benchmark_sparse(X,Y,g,941:943,0.30);
+```
+
+Use `'fox'` for FOX and `'caltech'` for Caltech101-20, setting `folder` to the directory containing the corresponding files. [Data instructions](BENCHMARKS.md) describe the main datasets. [benchmark_sparse](benchmark_sparse.m) partitions groups into 30% labeled training, 30% unlabeled training, 20% validation and 20% test. FOX groups identical images and applies its label-free descriptor filter to the whole corpus. NUS-Object uses the filtered Train pool. These new splits differ from the paper experiments.
+
+Seeds 941–943 gave these three-split means on GNU Octave 9.4 with one BLAS thread. Each cell pairs test AUC and accuracy. The reference uses the same limit as the selected model. A 100% limit leaves native zeros intact. The last column counts runs in which a challenger replaced the reference.
+
+| Dataset | Limit | Mean selected / total | Reference AUC / ACC | Selected AUC / ACC | Replacements |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FOX | 100% | 2724.7 / 3458.0 | 0.98141 / 0.94577 | 0.98140 / 0.94577 | 1/3 |
+| FOX | 30% | 1037.0 / 3458.0 | 0.98092 / 0.94167 | 0.98092 / 0.94167 | 0/3 |
+| Caltech101-20 | 100% | 2923.7 / 3766.0 | 0.99839 / 0.96688 | 0.99841 / 0.97036 | 1/3 |
+| Caltech101-20 | 30% | 1129.0 / 3766.0 | 0.99874 / 0.96775 | 0.99874 / 0.96775 | 0/3 |
+| NUS-Object | 100% | 570.0 / 634.0 | 0.85296 / 0.87409 | 0.85303 / 0.87420 | 1/3 |
+| NUS-Object | 30% | 190.0 / 634.0 | 0.83697 / 0.86807 | 0.83791 / 0.86851 | 1/3 |
+
+The ridge challenger replaced the reference in four of 18 runs. At the lower budget, NUS-Object lost about 0.015 test AUC compared with unrestricted selection. The checks compare fits at the same budget. They do not require preservation of unrestricted scores.
+
 ## Start with one fit
 
 Use 1-by-V cells of views `L` and `V` for labeled training and validation. Keep rows aligned across views. Each column of `Y` or `Yv` holds one task with labels −1 and +1. Use the same unlabeled training views in `U` as in the selector. If a view has no unlabeled rows, supply an empty matrix with the correct width.

@@ -15,6 +15,7 @@ function [Ta, STATS] = AGILE_train(X, U, y, opts)
 % Optional opts.stopFcn(theta,k) returns a logical scalar at each requested
 % checkpoint before convergence or the cap. A true result terminates the
 % run with STATS.status = 'validation'. The caller owns the validation data.
+% A three-argument callback additionally receives a struct with W and H.
 % Ta = W + H. STATS.Fval contains loss, three penalties and their sum
 % at each iteration. STATS.time is CPU time and STATS.wallTime is elapsed
 % time in seconds. STATS.status distinguishes convergence from the cap.
@@ -277,7 +278,11 @@ for k = 1:maxIter
     if atCheckpoint
         theta = Wnew+Hnew;
         if hasStopFcn
-            stop = opts.stopFcn(theta,k);
+            if nargin(opts.stopFcn)==3
+                stop = opts.stopFcn(theta,k,struct('W',Wnew,'H',Hnew));
+            else
+                stop = opts.stopFcn(theta,k);
+            end
             if ~islogical(stop) || ~isscalar(stop)
                 error('AGILE:StopFcn','stopFcn must return a logical scalar.');
             end
