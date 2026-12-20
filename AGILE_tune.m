@@ -2,7 +2,7 @@ function [model,report,models] = AGILE_tune(base,L,U,Y,V,Yv,opts)
 %AGILE_TUNE Select an initialization, stopping point and penalties.
 % Use the same training and validation rows as in AGILE_select.
 % L and V are aligned training and validation view cells. Labels are -1/+1.
-% U contains the unlabeled training views. Put utils on the path.
+% U contains the unlabeled training views.
 % Use AGILE_predict with the returned model. No test data enter this call.
 % By default, compare three starts using training data and validation AUC
 % plus calibrated accuracy. Set opts.trials >= 2 to enable Optuna.
@@ -11,8 +11,9 @@ function [model,report,models] = AGILE_tune(base,L,U,Y,V,Yv,opts)
 % The third output holds each finalist, including rejected candidates.
 % maxFeatures enables original-column constraints on a standard map.
 % See AGILE_sparse for a ready-to-use base and optional factor guards.
-% See TUNING.md for options, examples, and the effect of early stopping.
+% See docs/TUNING.md for options, examples, and the effect of early stopping.
 
+restorePath = setup_AGILE('core'); %#ok<NASGU>
 if nargin<7, opts = struct(); end
 if ~iscell(U) || ~isequal(size(U),size(L))
     error('AGILE:Views','Supply an unlabeled matrix per training view.');
@@ -347,7 +348,7 @@ function factors = propose(seed,scores)
 % The helper only receives integers and validation scores. Python exits
 % after each proposal. No external service, temporary file or database.
 % Absolute script path keeps relative MATLAB and Octave search paths valid.
-script = fullfile(fileparts(mfilename('fullpath')),'optuna_suggest.py');
+script = fullfile(fileparts(mfilename('fullpath')),'scripts','optuna_suggest.py');
 if ispc
     prefix = ['python "' script '" '];
 else
@@ -359,7 +360,7 @@ cmd = [prefix sprintf('%d',seed) sprintf(' %.17g',scores)];
 [status,output] = system(cmd);
 factors = sscanf(output,'%f').';
 if status~=0 || numel(factors)~=3 || ~all(isfinite(factors) & factors>=.04 & factors<=4)
-    error('tune:Optuna','Could not run optuna_suggest.py. Check Python and Optuna 4.5.0 on PATH.');
+    error('tune:Optuna','Could not run scripts/optuna_suggest.py. Check Python and Optuna 4.5.0 on PATH.');
 end
 end
 

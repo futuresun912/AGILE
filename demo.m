@@ -1,7 +1,7 @@
 %DEMO Recover synthetic weight matrices with AGILE (IJCAI 2019).
 % https://doi.org/10.24963/ijcai.2019/485
 rng('default');
-addpath('utils');
+setup_AGILE;
 
 % Use continuous targets and a designed sparsity pattern.
 para = struct();

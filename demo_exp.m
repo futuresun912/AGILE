@@ -1,7 +1,7 @@
 %DEMO_EXP Evaluate AGILE on synthetic multi-view, multi-task data.
 % IJCAI 2019, https://doi.org/10.24963/ijcai.2019/485
 rng('default');
-addpath('utils','eval');
+setup_AGILE;
 
 para = struct();
 opts = struct();

@@ -2,10 +2,7 @@ function test_AGILE(trials)
 %TEST_AGILE Run the numerical, demo preprocessing and evaluation checks.
 % Pass 3 to exercise the optional Optuna bridge.
 if nargin<1, trials = 0; end
-oldPath = path;
-restore = onCleanup(@() path(oldPath)); %#ok<NASGU>
-root = fileparts(mfilename('fullpath'));
-addpath(root,fullfile(root,'tests'),fullfile(root,'utils'));
+restore = setup_AGILE(); %#ok<NASGU>
 test_agile_solver;
 test_warm_proxy;
 test_agile_warm;
