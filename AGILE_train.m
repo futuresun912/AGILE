@@ -7,6 +7,7 @@ function [Ta, STATS] = AGILE_train(X, U, y, opts)
 % Ta = W + H. STATS.Fval contains loss, three penalties and their sum
 % at each iteration. STATS.time is CPU time and STATS.wallTime is elapsed
 % time in seconds. STATS.status distinguishes convergence from the cap.
+% When beta = 0 the unlabeled inputs are checked for shape only.
 
 clockStart = tic;
 cpuStart = cputime;
@@ -38,10 +39,12 @@ end
 % A{t} = [X{t,1},...,X{t,V}]/V. B(W){t} has columns U{t,v}*W_v(:,t).
 % Keep the original blocks, including sparse ones, without global blkdiag.
 [T,V] = size(X);
-if T == 0 || V == 0 || ~isequal(size(U),[T,V]) || numel(y) ~= T
+if ~iscell(X) || ~iscell(U) || ~iscell(y) || ~ismatrix(X) || ...
+        T == 0 || V == 0 || ~isequal(size(U),[T,V]) || numel(y) ~= T
     error('AGILE:Data','Expected matching task-by-view arrays and one target vector per task.');
 end
 width = cellfun('size',X(1,:),2);
+if any(width == 0), error('AGILE:Data','Every view needs a nonzero width.'); end
 edges = [0,cumsum(width)];
 groups = cell(1,V);
 for v = 1:V
@@ -50,18 +53,46 @@ end
 A = cell(T,1);
 r = cell(T,1);
 Z = cell(T,1);
+upperBound = 0;
 for t = 1:T
     m = size(U{t,1},1);
-    if any(cellfun('size',X(t,:),2) ~= width) || ...
+    if isempty(y{t}) || ~isvector(y{t}) || ...
+            any(cellfun('size',X(t,:),2) ~= width) || ...
             any(cellfun('size',U(t,:),2) ~= width) || ...
             any(cellfun('size',U(t,:),1) ~= m) || ...
             any(cellfun('size',X(t,:),1) ~= numel(y{t}))
         error('AGILE:Data','Incompatible sample counts or view widths for task %d.',t);
     end
-    A{t} = [X{t,:}] / V;
+    % Convert views separately before concatenating mixed numeric classes.
+    views = cellfun(@double,X(t,:),'UniformOutput',false);
+    A{t} = [views{:}] / V;
     y{t} = double(y{t}(:));
     r{t} = -y{t};
+    % With no trace penalty the auxiliary block can be eliminated. Use
+    % the existing empty-view path for both B and its adjoint.
+    if beta == 0
+        U(t,:) = cell(1,V);
+        m = 0;
+    else
+        U(t,:) = cellfun(@double,U(t,:),'UniformOutput',false);
+    end
     Z{t} = zeros(m,V);
+    % The squared norm of (dw,dh) -> (A(dw+dh),B(dw)) is bounded by
+    % 2*||A||_F^2 + max_v ||U_v||_F^2. Stop estimating once the original
+    % initial step of one is large enough to warrant backtracking.
+    if backtrack && upperBound < 1
+        aBound = 2*norm(A{t},'fro')^2;
+        bBound = 0;
+        if aBound < 1 && m > 0
+            for v = 1:V
+                bBound = max(bBound,norm(U{t,v},'fro')^2);
+            end
+        end
+        upperBound = max(upperBound,aBound+bBound);
+    end
+end
+if backtrack && upperBound < 1 && upperBound >= realmin
+    eta = 1/upperBound;
 end
 clear X
 W = zeros(edges(end),T);
@@ -85,6 +116,12 @@ for k = 1:maxIter
         D{t} = Zh{t} - Ph{t} + Qh{t};
     end
     [gW,gH] = gradients(A,U,groups,rh,D);
+    if k == 1
+        % A unit denominator alone can mask a large relative KKT error
+        % on weak signals. Retain an absolute allowance near zero,
+        % bounded by tol times the starting joint gradient norm.
+        gradFloor = min(1,resTol*hypot(norm(gW,'fro'),norm(gH,'fro')));
+    end
     while true
         Wnew = prox_L21(Wh-eta*gW,eta*alpha);
         Hnew = prox_LG1(Hh-eta*gH,eta*gamma,groups);
@@ -127,16 +164,19 @@ for k = 1:maxIter
     Pnew = cell(T,1); Qnew = cell(T,1);
     loss = 0; traceNorm = 0; residualSq = 0; predictionSq = 0;
     for t = 1:T
+        loss = loss + rnew{t}'*rnew{t};
+        if isempty(Znew{t})
+            Pnew{t} = Znew{t};
+            Qnew{t} = Znew{t};
+            continue
+        end
         L = Znew{t}+Qh{t};
         Pnew{t} = prox_T(L,beta);
         Qnew{t} = L-Pnew{t};
-        loss = loss + rnew{t}'*rnew{t};
         residualSq = residualSq + norm(Znew{t}-Pnew{t},'fro')^2;
         predictionSq = predictionSq + norm(Znew{t},'fro')^2;
         % The objective uses B(W), not the generally different auxiliary P.
-        if beta > 0 && ~isempty(Znew{t})
-            traceNorm = traceNorm + sum(svd(Znew{t}));
-        end
+        traceNorm = traceNorm + sum(svd(Znew{t}));
     end
     groupNorm = 0;
     for v = 1:V
@@ -162,8 +202,8 @@ for k = 1:maxIter
         [gw,gh] = gradients(A,U,groups,rnew,Qnew);
         errW = gw-gW-dw/eta;
         errH = gh-gH-dh/eta;
-        stationarity = hypot(norm(errW,'fro'),norm(errH,'fro')) / ...
-            max(1,hypot(norm(gw,'fro'),norm(gh,'fro')));
+        gradScale = max(gradFloor,hypot(norm(gw,'fro'),norm(gh,'fro')));
+        stationarity = hypot(norm(errW,'fro'),norm(errH,'fro')) / max(realmin,gradScale);
         if stable && feasibility <= resTol && stationarity <= resTol
             status = 'converged';
             break
