@@ -6,6 +6,8 @@ AGILE predicts with `Theta = W + H` using labeled and unlabeled training example
 
 [2019 source](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) · [Paper checks](CLAIMS.md) · [Checks](https://github.com/futuresun912/AGILE/actions/workflows/solver.yml) · [Prediction guide](PREDICTION.md) · [Benchmarks](BENCHMARKS.md)
 
+[MIRFlickr and NUS-Scene experiments](COVERAGE.md)
+
 ## Quick start
 
 Open the repository root in MATLAB or GNU Octave. The tests and demos generate their own data. No compiled extension is required.

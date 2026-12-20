@@ -1,14 +1,14 @@
 function [results,evidence] = benchmark_paper(name,folder,seeds,fractions)
 %BENCHMARK_PAPER Evaluate AGILE_fit at the labeled rates of IJCAI Table 2.
-% Use name 'fox' or 'object'. See PAPER.md for inputs and protocol.
+% Use fox, object, mirflickr, nus-scene or nus-scene-native. See COVERAGE.md.
 % Example: r = benchmark_paper('fox','data/FOX');
 % The optional second output includes fitted maps, indices and scores.
 if nargin<3, seeds = 42521:42525; end
 if nargin<4, fractions = [.1 .2 .3]; end
 validateattributes(seeds,{'numeric'},{'real','integer','nonnegative','<',2^32,'vector','nonempty'});
 validateattributes(fractions,{'numeric'},{'real','vector','nonempty','finite'});
-if ~any(strcmpi(name,{'fox','object'})) || ~all(ismember(fractions,[.1 .2 .3]))
-    error('AGILE:Study','Use fox or object and labeled fractions .1, .2 or .3.');
+if ~any(strcmpi(name,{'fox','object','mirflickr','nus-scene','nus-scene-native'})) || ~all(ismember(fractions,[.1 .2 .3]))
+    error('AGILE:Study','Check the dataset name and use labeled fractions .1, .2 or .3.');
 end
 [X,Y,g] = agile_dataset(name,folder);
 n = max(g);

@@ -1,5 +1,7 @@
 # AGILE prediction and group sparsity
 
+See [MIRFlickr and NUS-Scene](COVERAGE.md) for the other two datasets, source checks and assumptions.
+
 [Paper, Table 2](https://doi.org/10.24963/ijcai.2019/485) · [Objective and checks](CLAIMS.md) · [Data sources](BENCHMARKS.md#data-and-reproduction) · [Run the experiment](#reproduce)
 
 ## Prediction

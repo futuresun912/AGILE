@@ -6,8 +6,26 @@ function [X,Y,groups] = agile_dataset(name,folder)
 %   or the NUS-Object ground truth and low level features directories.
 % 'object-all' includes the official Train rows with no retained labels.
 % 'object-test' returns *all* official Test rows in the same task order.
+%   'mirflickr' loads the 193-dimensional mir.mat from prepare_mirflickr.py.
+%   'nus-scene' matches the paper dimensions. 'nus-scene-native' keeps
+%   all 634 columns. See COVERAGE.md for the reconstruction assumptions.
 name = lower(char(name));
 switch name
+    case {'nus-scene','nus-scene-native'}
+        mode = 'paper';
+        if strcmp(name,'nus-scene-native'), mode = 'native'; end
+        [X,Y,groups] = load_nus_scene(folder,mode);
+        return
+    case 'mirflickr'
+        s = load(fullfile(folder,'mir.mat'),'data','target','viewdims');
+        key = double(s.data);
+        assert(isequal(size(key),[11262 193]) && all(isfinite(key(:))) && ...
+            isequal(double(s.viewdims(:))',[150 43]),'Unexpected MIRFlickr descriptors.');
+        assert(isequal(size(s.target),[8 11262]) && all(abs(s.target(:))==1) && ...
+            isequal(sum(s.target>0,2)',[1350 3982 1077 3647 669 7849 3829 668]), ...
+            'Unexpected MIRFlickr targets.');
+        Y = s.target.'>0;
+        X = {key(:,1:150),key(:,151:end)};
     case 'caltech'
         s = load(fullfile(folder,'Caltech101-20.mat'),'X','Y');
         % Convert the integer histogram before concatenating the six views.
