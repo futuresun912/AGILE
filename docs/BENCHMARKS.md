@@ -1,12 +1,13 @@
 # AGILE benchmarks
 
-[Quick start](README.md) · [Classifier and parameter grid](PREDICTION.md)
+[Quick start](../README.md) · [Classifier and parameter grid](PREDICTION.md)
 
 ## Solver and runtime
 
-Run `benchmark_AGILE` for the current code. For a paired comparison, extract [the original implementation](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) into a separate directory and run the following from this checkout.
+Run `setup_AGILE`, then `benchmark_AGILE` for the current code. For a paired comparison, extract [the original implementation](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) into a separate directory and run the following from this checkout.
 
 ```matlab
+setup_AGILE
 benchmark_AGILE('/absolute/path/to/original/AGILE')
 ```
 
@@ -50,6 +51,7 @@ Use a local folder for each dataset. No datasets are included.
   for Emotions, 79 and 24 for Yeast. These are additional multi-label benchmarks.
 
 ```matlab
+setup_AGILE
 test_prediction
 e = benchmark_prediction('emotions','data',101:105);
 y = benchmark_prediction('yeast','data',101:105);
