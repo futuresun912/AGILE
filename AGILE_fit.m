@@ -11,8 +11,9 @@ function [model,report,unrestricted] = AGILE_fit(L,U,Y,V,Yv,opts)
 % infeasible request raises AGILE:GroupTarget without masking any rows.
 % opts.cap (160) bounds each path. The optional third output maximizes the
 % same validation score across all paths without the group preference.
-% Call AGILE_predict(model,Xtest) for inference. See PAPER.md.
+% Call AGILE_predict(model,Xtest) for inference. See docs/PAPER.md.
 
+restorePath = setup_AGILE('core'); %#ok<NASGU>
 if nargin<6, opts = struct(); end
 if ~isstruct(opts) || ~isscalar(opts) || ...
         ~all(ismember(fieldnames(opts),{'cap','preferGroups','minZeroFraction'}))
@@ -47,9 +48,6 @@ end
 for a = [L U V]
     validateattributes(a{1},{'numeric'},{'2d','finite','real'});
 end
-oldPath = path;
-reset = onCleanup(@() path(oldPath)); %#ok<NASGU>
-addpath(fullfile(fileparts(mfilename('fullpath')),'utils'));
 Y = full(double(Y));
 Yv = full(double(Yv));
 mu = mean(Y,1);

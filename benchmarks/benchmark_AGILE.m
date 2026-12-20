@@ -7,7 +7,7 @@ cwd = pwd;
 savedPath = path;
 savedRng = rng;
 cleanup = onCleanup(@() restoreSession(cwd,savedPath,savedRng)); %#ok<NASGU>
-roots = {fileparts(mfilename('fullpath'))};
+roots = {fileparts(fileparts(mfilename('fullpath')))};
 names = {'current'};
 if nargin && ~isempty(originalRoot)
     cd(originalRoot);

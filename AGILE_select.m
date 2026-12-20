@@ -8,9 +8,10 @@ function [model,report,controls] = AGILE_select(Xl,U,Y,Xv,Yv,opts)
 % transformed fits) or 'full' (default, all 12).
 % opts.calibration is 'accuracy' (default), 'macroF1' or 'none'. It changes
 % only the final threshold. The report and controls retain selection cuts.
-% opts.nIter and opts.absTol default to 500 and 1e-5. Add utils to the path.
+% opts.nIter and opts.absTol default to 500 and 1e-5.
 % No test inputs or test labels are used. See AGILE_predict for inference.
 
+restorePath = setup_AGILE('core'); %#ok<NASGU>
 if nargin < 6, opts = struct(); end
 if isfield(opts,'maxFeatures') || isfield(opts,'preserveFactors')
     error('tune:Budget','Use AGILE_sparse for original feature limits.');

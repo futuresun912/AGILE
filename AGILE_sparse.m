@@ -7,6 +7,7 @@ function [model,report,reference] = AGILE_sparse(L,U,Y,V,Yv,opts)
 % applying the terminal feature limit and any smaller requested budget.
 % model.columns gives one list of original indices per view. Call
 % AGILE_predict(model,X) or AGILE_predict(model,Xsmall,'selected').
+restorePath = setup_AGILE('core'); %#ok<NASGU>
 if nargin<6, opts = struct(); end
 if ~isstruct(opts) || ~isscalar(opts)
     error('tune:Options','Use a scalar options struct.');

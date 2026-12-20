@@ -4,6 +4,7 @@ function [labels,scores] = AGILE_predict(model,X,layout)
 % are samples by tasks. Use continuous scores for ranking metrics.
 % With 'selected', pass X{j}(:,model.columns{j}) in each view,
 % including n-by-0 arrays. Full-width inputs remain the default.
+restorePath = setup_AGILE('core'); %#ok<NASGU>
 if nargin<3, layout = 'full'; end
 if isa(layout,'string') && isscalar(layout), layout = char(layout); end
 if ~ischar(layout) || ~isrow(layout) || ~any(strcmp(layout,{'selected','full'}))

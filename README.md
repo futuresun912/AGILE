@@ -4,79 +4,61 @@ MATLAB implementation of [Fast and Robust Multi-View Multi-Task Learning via Gro
 
 AGILE predicts with `Theta = W + H` using labeled and unlabeled training examples. The group penalties encourage **row sparsity in W** across tasks and **block sparsity in H** across task–view pairs. The sum can use every feature.
 
-[2019 source](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) · [Paper checks](CLAIMS.md) · [Checks](https://github.com/futuresun912/AGILE/actions/workflows/solver.yml) · [Prediction guide](PREDICTION.md) · [Benchmarks](BENCHMARKS.md)
-
-[MIRFlickr and NUS-Scene experiments](COVERAGE.md)
+[2019 source](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) · [Paper checks](docs/CLAIMS.md) · [Table 2 comparisons](docs/PAPER.md) · [Dataset coverage](docs/COVERAGE.md) · [CI](https://github.com/futuresun912/AGILE/actions/workflows/solver.yml)
 
 ## Quick start
 
-Open the repository root in MATLAB or GNU Octave. The tests and demos generate their own data. No compiled extension is required.
+Open the repository root in MATLAB or GNU Octave. These commands use synthetic data and require no compiled extension.
 
 ```matlab
+setup_AGILE
 test_AGILE           % solver, preprocessing and evaluation checks
 test_prediction      % model selection and inference checks
 demo_exp             % synthetic classification with held-out examples
 demo                 % recover W and H, with plots in a desktop session
+benchmark_AGILE      % fixed iteration timing
 ```
 
-Run one repository at a time. AGILE and SPLIT share some script names and have different versions of `utils/standardize.m`.
+Run `setup_AGILE` once per session to use helpers, tests and benchmarks. The public model functions load their own dependencies. Use separate sessions for AGILE and SPLIT because their demos and some helpers share names.
 
 ## Fit the paper model
 
-Use a T-by-V cell array for each of `X`, `U` and `Xtest`. Each row is one task and each column one view. Align rows across views within a task. Tasks may have different sample counts. Keep each view's width fixed and use `zeros(0,d)` for an empty unlabeled view of width d. Each `y{t}` is a column of training targets.
+Each of `X`, `U` and `Xtest` is a task-by-view cell array of labeled, unlabeled and test data respectively. Use one row per example and align rows across views within a task. Keep each view's width fixed, using `zeros(0,d)` when a view has no unlabeled rows. Each `y{t}` holds one column of targets. Use −1/+1 for classification or real-valued targets with `flagRC=false` for regression.
 
 ```matlab
-addpath('utils')
 opts = struct('alpha',1,'beta',1,'gamma',1,'flagEta','line', ...
     'nIter',500,'absTol',1e-5,'flagRC',true);
 [X,U,Xtest] = standardize(X,U,Xtest);
 [theta,stats] = AGILE_train(X,U,y,opts);
 [labels,scores] = AGILE_test(Xtest,theta,opts);
 disp(stats.status)
-```
 
-The optional standardization fits each view on labeled and unlabeled **training** rows and adds a bias. Classification uses −1 and +1. Set `flagRC=false` for real-valued regression. Check `stats.feasibility` and `stats.stationarity` when the iteration limit is reached.
-
-### Inspect group sparsity
-
-Pass the actual widths seen by the solver to [agile_structure](agile_structure.m). In the example above, each standardized view ends in a bias column. Setting the last argument to `true` excludes it from the report. Use `false` for inputs without an appended bias.
-
-```matlab
+% Exclude the appended bias from each view's group counts.
 widths = cellfun('size',X(1,:),2);
 s = agile_structure(stats.W,stats.H,widths,true);
-fprintf('Active rows in W     %d of %d\n',s.sharedActive,s.sharedTotal)
-fprintf('Active blocks in H   %d of %d\n',s.outlierActive,s.outlierTotal)
+disp([s.sharedActive,s.sharedTotal; s.outlierActive,s.outlierTotal])
 ```
 
-The [paper checks](CLAIMS.md#measuring-group-sparsity) explain how to interpret these counts, the group norms and the support of the sum.
+Standardization uses both labeled and unlabeled training rows. [Group diagnostics](docs/CLAIMS.md#measuring-group-sparsity) explain how to read the active row and block counts. Check `stats.feasibility` and `stats.stationarity` if the solver hits the iteration limit.
 
-## Predict with the decomposition
+## Predict on aligned binary tasks
 
-For aligned binary tasks, [AGILE_fit](AGILE_fit.m) retains the two factors at the validation-selected checkpoint. Supply raw views as 1-by-view cells for labeled training, unlabeled training, validation and test. Give Y and Yv one row per example and one column per task with labels −1 and +1. Shuffle training rows jointly across views.
+Supply raw inputs as 1-by-view cell arrays for training (`L`), validation (`V`) and testing (`Xtest`). Use `U` for unlabeled training examples, with zero rows when unavailable. Use one row per example and one column per task in the −1/+1 label matrices `Y` and `Yv`. Keep the test set separate during selection.
 
 ```matlab
-[m,report] = AGILE_fit(L,U,Y,V,Yv);
-assert(isequal(m.theta,m.W+m.H))
-disp(m.structure)
-[labels,scores] = AGILE_predict(m,Xtest);
+[model,report] = AGILE_fit(L,U,Y,V,Yv);
+[labels,scores] = AGILE_predict(model,Xtest);
 ```
 
-The default prefers fits with both active and zero groups in each factor. Check `report.hasGroupPattern` to detect fallback. To require at least 20% zero groups separately in W and H, pass `struct('minZeroFraction',.20)` as a sixth argument. Infeasible requests raise an error. Neither mode limits Θ. [Prediction and group sparsity](PAPER.md) compares the two settings to Table 2 and documents input maps, split construction and validation costs.
+The default fit prefers checkpoints with active and zero groups in both factors. Inspect `model.structure` and `report.hasGroupPattern` for fallback. To require at least 20% zero groups separately in W and H, pass `struct('minZeroFraction',.20)` as a sixth argument. Infeasible requests raise an error.
 
-## Select a classifier
-
-For aligned binary tasks, [AGILE_select](AGILE_select.m) uses validation data to choose one model. [AGILE_predict](AGILE_predict.m) applies its saved transforms and thresholds. The optional feature maps, parameter grid and calibration extend the paper's input and decision pipeline. The full search trains 12 candidates. It uses validation AUC and accuracy without restricting the number of active rows in Θ. See the [worked example and controls](PREDICTION.md).
-
-## Optional tuning
-
-[AGILE_tune](AGILE_tune.m) selects a stopping point on the validation set. Start from ridge coefficients or compare a zero start, ridge and approximate lasso. For automatic regularization search, enable Optuna in the [tuning guide](TUNING.md). The default tests, solvers and checkpoint selection run without Python.
+See the [classifier grid](docs/PREDICTION.md) for `AGILE_select` and [warm starts and tuning](docs/TUNING.md) for `AGILE_tune`. Only the optional Optuna search needs Python during fitting.
 
 ## Limit the number of original features
 
-Use [`AGILE_sparse`](AGILE_sparse.m) only when deployment calls for a limit on original input columns. A tight budget masks the predictor after fitting. The paper's objective imposes no such limit. Here L, U, V and Xtest are 1-by-view cell arrays of raw inputs. The rows of `Y` and `Yv` contain the −1/+1 labels for training and validation respectively. Supply unlabeled training rows in `U`, with zero rows if unavailable. Keep the test rows separate.
+A raw column limit is optional. A tight budget masks the predictor after fitting. This example caps the number of original columns at 30%, rounded down with a minimum of one. The [budget guide](docs/TUNING.md#original-feature-budgets) explains the selection criteria.
 
 ```matlab
-addpath('utils')
 opts = struct('maxFeatures',max(1,floor(0.30*sum(cellfun('size',L,2)))));
 [model,report] = AGILE_sparse(L,U,Y,V,Yv,opts);
 small = cellfun(@(x,j) x(:,j),Xtest,model.columns,'UniformOutput',false);
@@ -84,16 +66,13 @@ small = cellfun(@(x,j) x(:,j),Xtest,model.columns,'UniformOutput',false);
 disp(report.final(report.selected).active)
 ```
 
-This example uses at most 30% of the original columns, rounded down with a minimum budget of one. You can also pass all columns to `AGILE_predict(model,Xtest)`. The [sparse selection guide](TUNING.md#original-feature-budgets) explains which counts and validation scores are protected.
-
 ## Repository layout
 
-| Location | Purpose |
+| Location | Contents |
 | --- | --- |
-| [AGILE_train.m](AGILE_train.m), [AGILE_test.m](AGILE_test.m) | Core solver and task-specific prediction |
-| [agile_structure.m](agile_structure.m) | Measure support and coefficient norms in W and H |
-| [utils/](utils/) | Proximal operators, scaling and synthetic data |
-| [eval/](eval/), [agile_metrics.m](agile_metrics.m) | Task-cell metrics and aligned matrix metrics |
-| [tests/](tests/) | Regression checks behind the public test commands |
-| [benchmark_AGILE.m](benchmark_AGILE.m), [benchmark_prediction.m](benchmark_prediction.m) | Training time and paired prediction experiments |
-| [benchmark_tuning.m](benchmark_tuning.m) | Compare stopping and initialization on NUS-Object |
+| Root | Solver, prediction and selection APIs, setup, demos and main test |
+| [utils/](utils/) and [eval/](eval/) | Preprocessing, solver helpers and evaluation metrics |
+| [tests/](tests/) | Regression tests and [test instructions](tests/README.md) |
+| [benchmarks/](benchmarks/) | Runtime checks and [paired experiments](benchmarks/benchmark_paper.m) |
+| [scripts/](scripts/) | Optional Optuna bridge and dataset preparation |
+| [docs/](docs/) | [Benchmarks](docs/BENCHMARKS.md), usage guides and experimental protocols |

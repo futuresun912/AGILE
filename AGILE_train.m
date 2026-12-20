@@ -21,6 +21,7 @@ function [Ta, STATS] = AGILE_train(X, U, y, opts)
 % time in seconds. STATS.status distinguishes convergence from the cap.
 % When beta = 0 the unlabeled inputs are checked for shape only.
 
+restorePath = setup_AGILE('core'); %#ok<NASGU>
 clockStart = tic;
 cpuStart = cputime;
 alpha = opts.alpha;

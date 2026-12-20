@@ -16,7 +16,7 @@ in Xl and Y, aligned unlabeled examples in U, and validation examples in
 Xv and Yv. Use zeros(0,d) in each U cell for an empty unlabeled set.
 
 ```matlab
-addpath('utils')
+setup_AGILE
 opts = struct('mode','full','nIter',500,'absTol',1e-5);
 [model,report,controls] = AGILE_select(Xl,U,Y,Xv,Yv,opts);
 [prediction,scores] = AGILE_predict(model,Xtest);
