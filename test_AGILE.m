@@ -5,6 +5,9 @@ restore = onCleanup(@() path(oldPath)); %#ok<NASGU>
 root = fileparts(mfilename('fullpath'));
 addpath(root,fullfile(root,'tests'),fullfile(root,'utils'));
 test_agile_solver;
+test_warm_proxy;
+test_agile_warm;
+test_agile_tune;
 test_agile_scale;
 test_agile_demo;
 test_numeric_inputs;

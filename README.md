@@ -39,6 +39,10 @@ The optional standardization fits each view on labeled and unlabeled **training*
 
 For aligned binary tasks, [AGILE_select](AGILE_select.m) uses validation data to choose one model. [AGILE_predict](AGILE_predict.m) applies its saved transforms and thresholds. The optional feature maps, parameter grid and calibration extend the paper's input and decision pipeline. The full search trains 12 candidates. See the [worked example and controls](PREDICTION.md).
 
+## Optional tuning
+
+[AGILE_tune](AGILE_tune.m) selects a stopping point on the validation set. Start from ridge coefficients or compare a zero start, ridge and approximate lasso. For automatic regularization search, enable Optuna in the [tuning guide](TUNING.md). The default tests, solvers and checkpoint selection run without Python.
+
 ## Repository layout
 
 | Location | Purpose |
@@ -48,3 +52,4 @@ For aligned binary tasks, [AGILE_select](AGILE_select.m) uses validation data to
 | [eval/](eval/), [agile_metrics.m](agile_metrics.m) | Task-cell metrics and aligned matrix metrics |
 | [tests/](tests/) | Regression checks behind the public test commands |
 | [benchmark_AGILE.m](benchmark_AGILE.m), [benchmark_prediction.m](benchmark_prediction.m) | Training time and paired prediction experiments |
+| [benchmark_tuning.m](benchmark_tuning.m) | Compare stopping and initialization on NUS-Object |
