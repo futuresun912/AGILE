@@ -93,7 +93,7 @@ end
 
 </details>
 
-**Comparisons with other methods.** Table 2, Figs. 3–6 and the supplemental significance tests concern their original splits, competing methods and parameter searches. The repository documents new paired results on FOX and NUS-Object. Mirflickr, NUS-Scene, the full sensitivity grid and the original statistical ranking have not been independently reproduced here.
+**Comparisons with other methods.** Table 2, Figs. 3–6 and the supplemental significance tests concern their original splits, competing methods and parameter searches. The repository reports new comparisons on [FOX and NUS-Object](PAPER.md) and [MIRFlickr and NUS-Scene](COVERAGE.md). The original partitions, sensitivity grid and statistical ranking remain unverified.
 
 ## Optional limits on original features
 
