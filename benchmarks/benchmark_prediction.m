@@ -4,7 +4,7 @@ function result = benchmark_prediction(name,folder,seeds,nIter,external,fraction
 % For NUS-Object only, pass true as fifth argument to score the separate
 % official Test files. Optional fraction is .1, .2 or .3 (default) each
 % for labeled and unlabeled data. Validation and test rows stay fixed.
-% See BENCHMARKS.md for sources and interpretation.
+% See docs/BENCHMARKS.md for sources and interpretation.
 if nargin < 3, seeds = 101:105; end
 if nargin < 4, nIter = 500; end
 if nargin < 5, external = false; end
@@ -20,7 +20,7 @@ oldPath = path;
 oldState = rng;
 restorePath = onCleanup(@() path(oldPath)); %#ok<NASGU>
 restoreRng = onCleanup(@() rng(oldState)); %#ok<NASGU>
-addpath(fullfile(fileparts(mfilename('fullpath')),'utils'));
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'utils'));
 if strcmpi(name,'object-test')
     error('AGILE:Dataset','Reserve object-test for external evaluation.');
 end

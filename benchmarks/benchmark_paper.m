@@ -1,6 +1,6 @@
 function [results,evidence] = benchmark_paper(name,folder,seeds,fractions)
 %BENCHMARK_PAPER Evaluate AGILE_fit at the labeled rates of IJCAI Table 2.
-% Use fox, object, mirflickr, nus-scene or nus-scene-native. See COVERAGE.md.
+% Use fox, object, mirflickr, nus-scene or nus-scene-native. See docs/COVERAGE.md.
 % Example: r = benchmark_paper('fox','data/FOX');
 % The optional second output includes fitted maps, indices and scores.
 if nargin<3, seeds = 42521:42525; end

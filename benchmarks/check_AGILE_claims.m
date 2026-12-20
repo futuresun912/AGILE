@@ -9,7 +9,7 @@ oldPath = path;
 oldRng = rng;
 resetPath = onCleanup(@() path(oldPath)); %#ok<NASGU>
 resetRng = onCleanup(@() rng(oldRng)); %#ok<NASGU>
-root = fileparts(mfilename('fullpath'));
+root = fileparts(fileparts(mfilename('fullpath')));
 addpath(root,fullfile(root,'utils'));
 
 % Two shared signals in views 1 and 2. View 3 has one task-specific
