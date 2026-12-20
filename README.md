@@ -4,7 +4,7 @@ MATLAB implementation of [Fast and Robust Multi-View Multi-Task Learning via Gro
 
 AGILE learns a weight matrix `Theta = W + H` from labeled and unlabeled examples. The two components capture shared features and task-specific view structure.
 
-[2019 source](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) · [Checks](https://github.com/futuresun912/AGILE/actions/workflows/solver.yml) · [Prediction guide](PREDICTION.md) · [Benchmarks](BENCHMARKS.md)
+[2019 source](https://github.com/futuresun912/AGILE/tree/87ffc6dffd0828135e760351c944d6e5e1c1089d) · [Paper checks](CLAIMS.md) · [Checks](https://github.com/futuresun912/AGILE/actions/workflows/solver.yml) · [Prediction guide](PREDICTION.md) · [Benchmarks](BENCHMARKS.md)
 
 ## Quick start
 
@@ -34,6 +34,21 @@ disp(stats.status)
 ```
 
 The optional standardization fits each view on labeled and unlabeled **training** rows and adds a bias. Classification uses −1 and +1. Set `flagRC=false` for real-valued regression. Check `stats.feasibility` and `stats.stationarity` when the iteration limit is reached.
+
+## Limit the number of original features
+
+Use [`AGILE_sparse`](AGILE_sparse.m) for aligned classification tasks. Here L, U, V and Xtest are 1-by-view cell arrays of raw inputs. The rows of `Y` and `Yv` contain the −1/+1 labels for training and validation respectively. Supply unlabeled training rows in `U`, with zero rows if unavailable. Keep the test rows separate.
+
+```matlab
+addpath('utils')
+opts = struct('maxFeatures',max(1,floor(0.30*sum(cellfun('size',L,2)))));
+[model,report] = AGILE_sparse(L,U,Y,V,Yv,opts);
+small = cellfun(@(x,j) x(:,j),Xtest,model.columns,'UniformOutput',false);
+[labels,scores] = AGILE_predict(model,small,'selected');
+disp(report.final(report.selected).active)
+```
+
+This example uses at most 30% of the original columns, rounded down with a minimum budget of one. You can also pass all columns to `AGILE_predict(model,Xtest)`. The [sparse selection guide](TUNING.md#original-feature-budgets) explains which counts and validation scores are protected. The standard classifier search below has no raw feature limit.
 
 ## Select a classifier
 

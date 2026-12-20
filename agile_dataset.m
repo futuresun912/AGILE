@@ -1,13 +1,23 @@
 function [X,Y,groups] = agile_dataset(name,folder)
-%AGILE_DATASET  Read local FOX, Emotions, Yeast or NUS-Object data.
+%AGILE_DATASET  Read local Caltech101-20, FOX, Emotions, Yeast or NUS-Object data.
 %   X{v} has one row per sample. Y is samples by tasks with labels -1/+1.
 %   Keep equal groups in the same fold. FOX groups use the image alone.
-%   Pass the folder containing the FOX_*.mat files, emotions.mat, yeast.mat
+%   Pass the folder containing Caltech101-20.mat, FOX_*.mat, emotions.mat, yeast.mat
 %   or the NUS-Object ground truth and low level features directories.
 % 'object-all' includes the official Train rows with no retained labels.
 % 'object-test' returns *all* official Test rows in the same task order.
 name = lower(char(name));
 switch name
+    case 'caltech'
+        s = load(fullfile(folder,'Caltech101-20.mat'),'X','Y');
+        % Convert the integer histogram before concatenating the six views.
+        X = cellfun(@double,s.X(:).','UniformOutput',false);
+        assert(isequal(cellfun('size',X,2),[48 40 254 1984 512 928]) && ...
+            all(cellfun('size',X,1) == 2386),'Unexpected Caltech101-20 views.');
+        % One-vs-rest tasks covering at least 5 percent of the 2386 images.
+        Y = bsxfun(@eq,double(s.Y(:)),[1 2 3 7]);
+        assert(isequal(sum(Y,1),[435 200 798 123]),'Unexpected Caltech101-20 classes.');
+        key = [X{:}];
     case 'fox'
         im = load(fullfile(folder,'FOX_ImageFeatureNormalizedMat.mat'));
         tf = load(fullfile(folder,'FOX_TFIDF_Normalized.mat'));
