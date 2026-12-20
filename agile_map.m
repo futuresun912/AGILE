@@ -1,9 +1,12 @@
-function [Z,map] = agile_map(X,map,Y)
+function [Z,map] = agile_map(X,map,Y,maxLandmarks)
 %AGILE_MAP Fit a per-view representation or apply an existing one.
 % For fitting, X consists of labeled rows followed by unlabeled rows,
 % map is the profile name and Y contains the centered labeled targets.
+% Optional fourth argument limits labeled landmarks (default 320).
 % For prediction pass only new X and the fitted map returned here.
-fit = nargin == 3;
+fit = nargin >= 3;
+if nargin<4, maxLandmarks = 320; end
+validateattributes(maxLandmarks,{'numeric'},{'integer','positive','finite','real','scalar'});
 if fit
     map = struct('name',map,'width',cellfun('size',X,2));
     map.views = cell(size(X));
@@ -39,7 +42,7 @@ for v = 1:numel(X)
             if strcmp(map.name,'unit3'), z = unitRows(z); end
             if fit
                 % Labeled rows should be shuffled before fitting.
-                p.landmarks = z(1:min(320,L),:);
+                p.landmarks = z(1:min(double(maxLandmarks),L),:);
             end
             d = bsxfun(@plus,sum(z.^2,2),sum(p.landmarks.^2,2).') - 2*z*p.landmarks.';
             d = max(0,d);

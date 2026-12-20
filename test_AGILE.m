@@ -15,7 +15,35 @@ test_agile_demo;
 test_numeric_inputs;
 test_legacy_metrics;
 check_AGILE_claims;
+checkStructure;
+checkFit;
 checkSparse(trials);
+end
+
+function checkStructure
+% Both penalties can have sparse supports even when every row is used.
+W = [3 4; 0 0; 0 0; 0 0];
+H = [0 0; 0 2; 3 0; 4 0];
+s = agile_structure(W,H,[2 2],false);
+assert(isequal(s.sharedRowNorm,[5;0;0;0]));
+assert(isequal(s.outlierBlockNorm,[0 2;5 0]));
+assert(s.sharedActive==1 && s.sharedTotal==4);
+assert(s.outlierActive==2 && s.outlierTotal==4);
+assert(s.thetaActive==4 && s.thetaTotal==4);
+assert(s.sharedNorm==5 && abs(s.outlierNorm-sqrt(29))<1e-12);
+assert(abs(s.thetaNorm-sqrt(54))<1e-12);
+% Adding a trailing bias to each view should leave the report unchanged.
+withBias = @(z) [z(1:2,:); 7 8; z(3:4,:); 9 10];
+assert(isequal(s,agile_structure(withBias(W),withBias(H),[3;3],true)));
+% Cancellation in the predictor must not erase active groups.
+r = agile_structure(sparse(W),sparse(-W),[2 2],false);
+assert(r.thetaActive==0 && r.sharedActive==1 && r.outlierActive==2);
+r = agile_structure([1e-200;0],[0;1e-200],[1 1],false);
+assert(r.sharedActive==1 && r.outlierActive==1 && r.thetaActive==2);
+mustFail(@() agile_structure(W,H,[1 2],false));
+mustFail(@() agile_structure(W,H(:,1),[2 2],true));
+mustFail(@() agile_structure(W,H,[2 2],2));
+disp('AGILE group support checks passed.');
 end
 
 function checkSparse(trials)
@@ -95,4 +123,77 @@ catch
     return
 end
 error('test:ExpectedError','Invalid input was accepted.');
+end
+
+function checkFit
+% A batched operator must agree with separate task products.
+x = (1:65).';
+views = @(i) {[sin(x(i)),cos(x(i))], [mod(x(i),7)/7, x(i)/65, cos(x(i)/2)]};
+L = views(1:32);
+U = views(33:44);
+V = views(45:65);
+y = 2*double([sin(x)>0,cos(x)>0,mod(x,7)>3])-1;
+Y = y(1:32,:);
+Yv = y(45:end,:);
+X = repmat(L,3,1);
+Xu = repmat(U,3,1);
+targets = num2cell(Y,1).';
+o = struct('nIter',17,'absTol',0,'flagEta','line','alpha',.1,'beta',.3,'gamma',.5);
+for b = [.3 0]
+    o.beta = b;
+    o.shared = false;
+    [w,r] = AGILE_train(X,Xu,targets,o);
+    o.shared = true;
+    [w2,q] = AGILE_train(X,Xu,targets,o);
+    assert(norm(w-w2,'fro')<1e-9 && norm(r.Fval-q.Fval,'fro')<1e-8);
+    assert(norm(r.H-q.H,'fro')<1e-9 && norm(r.W-q.W,'fro')<1e-9);
+end
+o.beta = .1;
+bad = X;
+bad{2,1}(2,1) = 9;
+mustFail(@() AGILE_train(bad,Xu,targets,o));
+bad = Xu;
+bad{2,1}(2,1) = 8;
+mustFail(@() AGILE_train(X,bad,targets,o));
+% Only validation labels calibrate a checkpoint and choose the path.
+o = struct('cap',22);
+[m,q,alternative] = AGILE_fit(L,U,Y,V,Yv,o);
+tr = q.trace;
+eligible = find([tr.hasGroupPattern]);
+if isempty(eligible), eligible = 1:numel(tr); end
+[~,k] = max([tr(eligible).score]);
+assert(eligible(k)==q.selected && tr(q.selected).score<=tr(q.unrestricted).score);
+assert(m.iteration==tr(q.selected).iteration && m.index==tr(q.selected).path);
+assert(isequal(m.W+m.H,m.theta) && ~isfield(m,'columns'));
+assert(isequal(alternative.W+alternative.H,alternative.theta));
+[~,s] = AGILE_predict(m,V);
+[auc,acc] = agile_metrics(Yv,s,m.threshold);
+assert(auc==tr(q.selected).auc && acc==tr(q.selected).acc);
+o.preferGroups = false;
+[m2,q2] = AGILE_fit(L,U,Y,V,Yv,o);
+assert(isequal(q2.selected,q.unrestricted) && isequal(m2.theta,alternative.theta));
+mustFail(@() AGILE_fit(L,U,Y,V,Yv,struct('minZeroFraction',1)));
+mustFail(@() AGILE_fit(L,U,Y,V,Yv,struct('minZeroFraction',.2,'preferGroups',false)));
+if q.hasGroupPattern
+    requested = min(1/(2*m.structure.sharedTotal),1/(2*m.structure.outlierTotal));
+    restricted = AGILE_fit(L,U,Y,V,Yv,struct('cap',22,'minZeroFraction',requested));
+    assert(isequal(m.theta,restricted.theta));
+end
+% Exercise the documented fallback when no group pattern can be recovered.
+[m,q] = AGILE_fit({zeros(4,2)},{zeros(0,2)},ones(4,2), ...
+    {zeros(2,2)},ones(2,2),struct('cap',1));
+assert(~q.hasGroupPattern && q.selected==q.unrestricted && ~any(m.theta(:)));
+try
+    AGILE_fit({zeros(4,2)},{zeros(0,2)},ones(4,2), ...
+        {zeros(2,2)},ones(2,2),struct('cap',1,'minZeroFraction',.2));
+    error('test:ExpectedError','An infeasible request must fail.');
+catch err
+    assert(strcmp(err.identifier,'AGILE:GroupTarget'));
+end
+mustFail(@() AGILE_fit(L,U,Y,V,Yv,struct('maxFeatures',2)));
+mustFail(@() AGILE_fit(L,U,Y,V,Yv(2:end,:),o));
+mustFail(@() AGILE_fit(L,U,Y*0,V,Yv,o));
+[~,small] = agile_map(L,'unit3',Y,5);
+assert(size(small.views{1}.landmarks,1)==5);
+disp('AGILE shared products and group-aware validation passed.');
 end
