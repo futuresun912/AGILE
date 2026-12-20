@@ -79,6 +79,11 @@ groups = cell(1,V);
 for v = 1:V
     groups{v} = edges(v)+1:edges(v+1);
 end
+shared = false;
+if isfield(opts,'shared')
+    validateattributes(opts.shared,{'logical'},{'scalar'});
+    shared = opts.shared && T>1;
+end
 A = cell(T,1);
 r = cell(T,1);
 Z = cell(T,1);
@@ -93,8 +98,15 @@ for t = 1:T
         error('AGILE:Data','Incompatible sample counts or view widths for task %d.',t);
     end
     % Convert views separately before concatenating mixed numeric classes.
-    views = cellfun(@double,X(t,:),'UniformOutput',false);
-    A{t} = [views{:}] / V;
+    if shared && t>1
+        if ~isequal(X(t,:),X(1,:)) || (beta>0 && ~isequal(U(t,:),U(1,:)))
+            error('AGILE:Shared','Shared designs must match across tasks.');
+        end
+        A{t} = A{1};
+    else
+        views = cellfun(@double,X(t,:),'UniformOutput',false);
+        A{t} = [views{:}] / V;
+    end
     y{t} = double(y{t}(:));
     r{t} = -y{t};
     % With no trace penalty the auxiliary block can be eliminated. Use
@@ -103,7 +115,11 @@ for t = 1:T
         U(t,:) = cell(1,V);
         m = 0;
     else
-        U(t,:) = cellfun(@double,U(t,:),'UniformOutput',false);
+        if shared && t>1
+            U(t,:) = U(1,:);
+        else
+            U(t,:) = cellfun(@double,U(t,:),'UniformOutput',false);
+        end
     end
     Z{t} = zeros(m,V);
     % The squared norm of (dw,dh) -> (A(dw+dh),B(dw)) is bounded by
@@ -142,7 +158,7 @@ if warm
     theta0 = full(double(theta0));
     W = share*theta0;
     H = (1-share)*theta0;
-    [r,Z] = products(A,U,groups,W,H);
+    [r,Z] = products(A,U,groups,W,H,shared);
     % Keep the stationarity scale identical to the cold run. A nearly
     % interpolating start can otherwise make the denominator vanish.
     reference = zeros(size(theta0));
@@ -174,7 +190,7 @@ for k = 1:maxIter
     for t = 1:T
         D{t} = Zh{t} - Ph{t} + Qh{t};
     end
-    [gW,gH] = gradients(A,U,groups,rh,D);
+    [gW,gH] = gradients(A,U,groups,rh,D,shared);
     if k == 1 && ~warm
         % A unit denominator alone can mask a large relative KKT error
         % on weak signals. Retain an absolute allowance near zero,
@@ -186,7 +202,7 @@ for k = 1:maxIter
         Hnew = prox_LG1(Hh-eta*gH,eta*gamma,groups);
         dw = Wnew-Wh;
         dh = Hnew-Hh;
-        [dr,dZ] = products(A,U,groups,dw,dh);
+        [dr,dZ] = products(A,U,groups,dw,dh,shared);
         if ~backtrack
             break
         end
@@ -209,7 +225,7 @@ for k = 1:maxIter
     % The accepted products also give the new residuals and predictions.
     % Periodic direct evaluation bounds roundoff in the affine recurrences.
     if mod(k,50) == 0
-        [rnew,Znew] = products(A,U,groups,Wnew,Hnew);
+        [rnew,Znew] = products(A,U,groups,Wnew,Hnew,shared);
         for t = 1:T
             rnew{t} = rnew{t}-y{t};
         end
@@ -259,7 +275,7 @@ for k = 1:maxIter
     stable = k > 1 && tol > 0 && abs(f-Fval(5,k-1)) <= tol*max(1,Fval(5,k-1));
     atCheckpoint = saved < numel(requested) && k == requested(saved+1);
     if k == maxIter || (stable && feasibility <= resTol) || (atCheckpoint && hasStopFcn)
-        [gw,gh] = gradients(A,U,groups,rnew,Qnew);
+        [gw,gh] = gradients(A,U,groups,rnew,Qnew,shared);
         errW = gw-gW-dw/eta;
         errH = gh-gH-dh/eta;
         gradScale = max(gradFloor,hypot(norm(gw,'fro'),norm(gh,'fro')));
@@ -336,9 +352,21 @@ if debug
 end
 end
 
-function [gW,gH] = gradients(A,U,groups,r,D)
+function [gW,gH] = gradients(A,U,groups,r,D,shared)
 % Apply the adjoints A' and B' without multiplying structural zeros.
 [T,V] = size(U);
+if shared
+    gH = A{1}'*[r{:}];
+    gW = gH;
+    if ~isempty(D{1})
+        blocks = cat(3,D{:});
+        for v = 1:V
+            j = groups{v};
+            gW(j,:) = gW(j,:) + U{1,v}'*reshape(blocks(:,v,:),[],T);
+        end
+    end
+    return
+end
 gH = zeros(size(A{1},2),T);
 gW = gH;
 for t = 1:T
@@ -352,8 +380,23 @@ end
 gW = gW+gH;
 end
 
-function [dr,dZ] = products(A,U,groups,dw,dh)
+function [dr,dZ] = products(A,U,groups,dw,dh,shared)
 [T,V] = size(U);
+if shared
+    R = A{1}*(dw+dh);
+    dr = num2cell(R,1).';
+    m = size(U{1,1},1);
+    if m==0
+        dZ = repmat({zeros(0,V)},T,1);
+    else
+        blocks = zeros(m,V,T);
+        for v = 1:V
+            blocks(:,v,:) = reshape(U{1,v}*dw(groups{v},:),m,1,T);
+        end
+        dZ = reshape(num2cell(blocks,[1 2]),T,1);
+    end
+    return
+end
 dr = cell(T,1);
 dZ = cell(T,1);
 for t = 1:T
