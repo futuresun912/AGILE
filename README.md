@@ -76,3 +76,21 @@ disp(report.final(report.selected).active)
 | [benchmarks/](benchmarks/) | Runtime checks and [paired experiments](benchmarks/benchmark_paper.m) |
 | [scripts/](scripts/) | Optional Optuna bridge and dataset preparation |
 | [docs/](docs/) | [Benchmarks](docs/BENCHMARKS.md), usage guides and experimental protocols |
+
+## Citation
+
+If you use AGILE in your research, please cite the following paper.
+
+```bibtex
+@inproceedings{ijcai2019p485,
+  author    = {Sun, Lu and Nguyen, Canh Hao and Mamitsuka, Hiroshi},
+  title     = {Fast and Robust Multi-View Multi-Task Learning via Group Sparsity},
+  booktitle = {Proceedings of the Twenty-Eighth International Joint Conference on Artificial Intelligence, {IJCAI-19}},
+  editor    = {Kraus, Sarit},
+  publisher = {International Joint Conferences on Artificial Intelligence Organization},
+  year      = {2019},
+  pages     = {3499--3505},
+  doi       = {10.24963/ijcai.2019/485},
+  url       = {https://doi.org/10.24963/ijcai.2019/485}
+}
+```
